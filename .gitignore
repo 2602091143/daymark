@@ -1,0 +1,11 @@
+node_modules/
+*.tgz
+.env
+.env.*
+*.sqlite*
+.test-dashboard-*/
+*.log
+.dsh/
+*.pem
+*.key
+.DS_Store

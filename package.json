@@ -1,0 +1,46 @@
+{
+  "name": "dsh-skill-dashboard",
+  "version": "0.3.1",
+  "description": "Daymark - Skill inventory, usage and discovery for DeepSeek Harness",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24",
+    "dsh": "0.2.1-rc.3 || 0.2.2-rc.5"
+  },
+  "exports": {
+    ".": "./src/host.mjs",
+    "./client": "./src/client.mjs"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "ACCEPTANCE.md",
+    "RELEASE-NOTES.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ],
+      "platform": "web"
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/2602091143/daymark.git"
+  },
+  "homepage": "https://github.com/2602091143/daymark",
+  "bugs": {
+    "url": "https://github.com/2602091143/daymark/issues"
+  }
+}

@@ -100,7 +100,7 @@ async function feed([source, url, type]) {
     return hits.map(hit => ({
       source, type, title: hit.title ?? '', url: hit.url || 'https://news.ycombinator.com/item?id=' + hit.objectID,
       discussion: 'https://news.ycombinator.com/item?id=' + hit.objectID,
-      date: hit.created_at, summary: (hit.num_comments ?? 0) + ' 条社区评论',
+      date: hit.created_at, comments: hit.num_comments ?? 0, summary: (hit.num_comments ?? 0) + ' 条社区评论',
     }))
   }
   const xml = await response.text()

@@ -1,15 +1,19 @@
 # Daymark · 拾光日报
 
-**在 DeepSeek Harness 里管理技能、跟踪 GitHub 项目，读一份按兴趣整理的技术日报。**
+**每天从一份简报开始。读技术头条，跟踪收藏仓库的版本，检查 Agent 技能。**
 
 Daymark is a Windows plugin for DeepSeek Harness. Manage Agent skills, track GitHub releases, and browse a daily digest in one local dashboard. The interface is in Simplified Chinese.
 
 [安装](#安装--installation) · [功能与配置](#功能与配置) · [English quick start](#english-quick-start) · [版本说明](RELEASE-NOTES.md) · [MIT](LICENSE)
 
-![Daymark 日报页面，提供日期翻页、栏目导航和自动翻译](docs/daily.png)
+![Daymark 简报首页](docs/brief.png)
+
+[技能](docs/skills.png) · [分析](docs/analysis.png) · [概览](docs/overview.png) · [资讯](docs/daily.png) · [设置](docs/settings.png)
 
 | 页面 | 可以做什么 |
 | --- | --- |
+| 简报 | 阅读近 48 小时的头条与延伸阅读，查看未读版本和项目推荐 |
+| 设置 | 管理兴趣、翻译、AI、简报缓存和版本信息 |
 | 概览 | 查看调用趋势、失败记录和待处理更新 |
 | 技能 | 扫描 GitHub 仓库或导入本地目录，查看路径、设置职责、预览更新和恢复已删除技能 |
 | 分析 | 比较 7 天与 30 天的调用量、使用率和手动调用占比 |
@@ -18,16 +22,16 @@ Daymark is a Windows plugin for DeepSeek Harness. Manage Agent skills, track Git
 
 ## 安装 / Installation
 
-面向 Windows 用户。已在 DSH Web 0.2.2-rc.5 和 0.3.0-rc.2 上验证，保留对 0.2.1-rc.3 的兼容声明。自行构建需要 Node.js 24 或以上。
+面向 Windows 用户。已在 DSH Web 0.2.2-rc.5、0.3.0-rc.2 和 0.3.0-rc.4 上验证，保留对 0.2.1-rc.3 的兼容声明。自行构建需要 Node.js 24 或以上。
 
-1. 从 [GitHub Releases](https://github.com/2602091143/daymark/releases) 下载 `dsh-skill-dashboard-0.3.2.tgz`，不要解压。保留原包名是为了兼容旧版安装。
-2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.3.2.tgz -Algorithm SHA256` 对照发布页的校验值。
+1. 从 [GitHub Releases](https://github.com/2602091143/daymark/releases) 下载 `dsh-skill-dashboard-0.4.0.tgz`，不要解压。保留原包名是为了兼容旧版安装。
+2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.4.0.tgz -Algorithm SHA256` 对照发布页的校验值。
 3. 根据使用的 DSH 界面选择一组命令。升级时建议先退出 DSH 并备份数据目录。
 
 **桌面版**
 
 ```powershell
-$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.2.tgz').Path
+$package = (Resolve-Path '.\dsh-skill-dashboard-0.4.0.tgz').Path
 dsh plugin --profile desktop add "file:$package"
 ```
 
@@ -36,7 +40,7 @@ dsh plugin --profile desktop add "file:$package"
 **Web 版**
 
 ```powershell
-$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.2.tgz').Path
+$package = (Resolve-Path '.\dsh-skill-dashboard-0.4.0.tgz').Path
 dsh plugin --profile web add "file:$package"
 dsh web
 ```
@@ -51,7 +55,19 @@ dsh web
 
 ### 工作台
 
-每天首次载入面板默认打开日报，当天再次载入默认打开概览。从概览进入技能、分析、GitHub 和资讯。趋势按 UTC 日汇总，统计范围是当前清单内的技能身份，同一全局技能在多个工作区的使用会合计。职责缺省时按名称提供本地分类提示。相同职责提示仅比较手动设置的职责。资讯关键词、显示来源、收藏、目录和时间范围保存在当前浏览器站点中。来源选择仅影响展示。
+打开面板默认进入简报。首次访问按本地日期生成一期，最多 8 篇，优先从不同来源选取。入选依据包括社区评论、多个来源、发布时间、兴趣关键词和更新类词语。仅有评论数时热度信号有限，标题相近也可能误合并。点击文章可查看原文。
+
+每个 DSH 数据目录共享一份简报，保留最近 30 个自然日内已经生成的期次。历史记录保存文章和已读状态，侧栏的 GitHub 动态与技能提醒实时读取。更改订阅后可手动重新生成。清空简报不会删除独立的资讯缓存或收藏。
+
+### 可选的 AI 功能
+
+默认使用本地排序。若需 AI 摘要，请在启动 DSH 前通过本机环境变量配置 `DSH_SKILL_DASHBOARD_NEWS_API_KEY`，在设置中开启并重新生成。默认调用 DeepSeek 的 `deepseek-flash`，摘要与分类模型可通过 `DAYMARK_MODEL` 指定。密钥不进入浏览器。启用后会把入选文章标题和摘录发给 DeepSeek，可能间接反映兴趣并产生费用。模型评分占最终排序的 30%，既有摘要可复用。模型出错时保留普通简报。AI 摘要可能有误，请核对来源。
+
+技能分类建议需逐次确认。仅发送选中技能名称和最多 600 字符的描述。生成结果只填入空白字段，用户保存后才写入。私有技能描述也可能含有敏感信息，发送前请检查。GitHub 推荐在本地排除已同步的收藏与隐藏的项目，可在设置中恢复。
+
+### 使用分析
+
+趋势按 UTC 日汇总，统计范围是当前清单内的技能身份，同一全局技能在多个工作区的使用会合计。职责缺省时按名称提供本地分类提示。相同职责提示仅比较手动设置的职责。资讯关键词、显示来源、收藏、目录和时间范围保存在当前浏览器站点中。来源选择仅影响展示。
 
 只导入你信任的技能。技能包中可能包含脚本，请在确认更新前查看上游变更。
 

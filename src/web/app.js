@@ -25,7 +25,7 @@ const tabs = (k,n,i) => bar(...n.map((t,j)=>button(k+j,t,i===j?'active':'flat'))
 const input = (id,p,v='') => '<input aria-label="'+esc(p)+'" placeholder="'+esc(p)+'" id="'+id+'" value="'+esc(v)+'">'
 const pref = (k,d) => JSON.parse(localStorage.getItem('dashboard2.'+k) ?? 'null') ?? d
 const save = (k,v) => localStorage.setItem('dashboard2.'+k, JSON.stringify(v))
-let page=pref('opened','')===dateKey(Date.now())?0:4, gh=0, feed=0, days=pref('days',30), cwd=pref('cwd',''), filter=0, query='', sort=0
+let page=5, gh=0, feed=0, days=pref('days',30), cwd=pref('cwd',''), filter=0, query='', sort=0
 let data, rows=[], checks=[], checked, stars={rows:[]}, digest={stories:[]}, config={}, hot, picks, scan
 let saved=pref('saved',[]), topics=pref('topics',''), muted=pref('muted',[]), errors={}, busy={}, timer
 function notify(t) {
@@ -108,23 +108,23 @@ function showSkill(r){
   dialog(r.name,hint(r.description)+bar(pill(source(r)),pill(r.disabled?'停用':r.managed?'托管':'外部只读'),pill(group(r)))+
     box('文件位置',path?'<code id="skillPath">'+esc(path)+'</code>'+bar(button('copy:'+r.id,'复制路径')):hint('提供方没有公开本地路径'))+hint('成功 '+u.calls+' 次 · 失败 '+u.failures+' 次 · 使用率 '+rate(r)+'（'+u.sessions+' / '+u.available+' 个会话）')+
     hint('最近调用 '+time(u.last))+(r.invocation?hint('模型调用 '+(r.invocation.modelInvocable?'允许':'关闭')+' · 手动调用 '+(r.invocation.userInvocable?'允许':'关闭')):'')+
-    box('职责与触发条件',input('role','职责',r.labels.role)+input('when','何时使用',r.labels.when)+input('tags','标签，用逗号分隔',r.labels.tags)+button('labels:'+r.id,'保存分类','primary'))+
+    box('职责与触发条件',input('role','职责',r.labels.role)+input('when','何时使用',r.labels.when)+input('tags','标签，用逗号分隔',r.labels.tags)+bar(button('labels:'+r.id,'保存分类','primary'),button('suggest:'+r.id,'AI 分类建议')))+
     (r.managed?bar(button('toggle:'+r.id,r.disabled?'启用':'停用'),r.disabled?'':r.upstream?link('https://github.com/'+r.upstream.repo+'/commit/'+r.upstream.sha,r.upstream.ref+' · '+r.upstream.sha.slice(0,7))+button('update:'+r.id,'预览更新'):button('source:'+r.id,'绑定 GitHub'),button('remove:'+r.id,'删除技能','danger')):hint('由原提供方管理，请在来源处启停。'))+hint(change(r)?.error))
 }
 const state=k=>hint(errors[k] || (busy[k]?'正在同步…':''))
 function github(){
   const k=['stars','stars','hot','picks'][gh]
   const account=stars.account
-  const list=gh===0?stars.rows:gh===1?unread():gh===2?hot:picks
+  const list=gh===0?stars.rows:gh===1?unread():gh===2?hot:(shownPicks=recommended())
   return tabs('gh',['我的收藏','未读版本 '+unread().length,'热门项目','为你推荐'],gh)+
     (gh<2?(account?row(esc(account.login)+' · '+time(stars.time),bar(button('sync','同步'),button('logout','退出登录')))+hint('首次同步建立版本基线，后续新 Release 将进入未读。'+(stars.errors?stars.errors+' 个仓库同步失败。':'')):
       box('连接 GitHub',hint(config.clientIdConfigured?'使用设备码授权后查看收藏和新版本。':'需要先配置 GitHub OAuth Client ID。')+'<label><input id="remember" type="checkbox"> 在此 Windows 账户记住登录</label>'+button('login','登录 GitHub','primary'))):
     gh===2?hint('GitHub Trending · 热门开源仓库'):bar(input('themes','主题，如 ai-agents, rust',config.themes),button('recommend','保存并推荐','primary'))+
     hint('最多 5 个英文主题，逗号分隔。可从技能标签中选择。')+bar(...[...new Set(rows.flatMap(r=>r.labels.tags||[]))].filter(t=>/^[a-z0-9-]{1,35}$/.test(t)).slice(0,10).map(t=>button('topic:'+t,t))))+
     state(k)+(errors.stars&&!account&&gh<2?button('logout','清除登录'):'')+(errors[k]?button('gh'+gh,'重试'):'')+
-    (list?.length?'<section>'+list.map(r=>row(link(r.url,r.name||r.title)+(r.unread?pill('新版本'):'')+'<p>'+(r.private?esc(r.description):translated(r.description))+'</p>'+
-    (r.reason?hint('★ '+r.stars+' · '+r.reason):'')+(r.unavailable?hint('版本获取失败'):''),
-    (r.latest?link(r.latest.url,r.latest.tag)+hint(time(r.latest.date)):'')+(r.unread?button('read:'+r.id,'标为已读'):''))).join('')+'</section>':!busy[k]&&(gh>1||account)?hint('暂无项目'):'')
+    (list?.length?'<section>'+list.map((r,i)=>row(link(r.url,r.name||r.title)+(r.unread?pill('新版本'):'')+'<p>'+(r.private?esc(r.description):translated(r.description))+'</p>'+
+    (r.reason?hint((r.stars?'★ '+r.stars+' · ':'')+r.reason):'')+(r.unavailable?hint('版本获取失败'):''),
+    (gh===3?button('ignore:'+i,'不感兴趣'):'')+(r.latest?link(r.latest.url,r.latest.tag)+hint(time(r.latest.date)):'')+(r.unread?button('read:'+r.id,'标为已读'):''))).join('')+'</section>':!busy[k]&&(gh>1||account)?hint('暂无项目'):'')
 }
 const sections=['头版','AI 与研究','开发与开源','科技商业','产品与生活','网络安全','科学探索','社区讨论','收藏']
 let day=0, limit=12
@@ -199,16 +199,84 @@ async function pump(){
   }catch(e){paused=true;notify('翻译暂停，已保留原文 · '+e.message);render()}
   finally{translating=false;setTimeout(pump,400)}
 }
-const names=['概览','技能','分析','GitHub','资讯']
+let issues=[], selected='', ignored=pref('ignored',[]), useAI=pref('useAI',false)
+let briefReady=false, lastChecked='', shownPicks=[]
+function recommended(){
+  const starred=new Set(stars.rows.map(r=>r.url.toLowerCase()))
+  return (picks||[]).filter(p=>!starred.has(p.url.toLowerCase())&&!ignored.includes(p.url))
+}
+async function generate(force=false){
+  if(busy.brief||!briefReady)return
+  busy.brief=true
+  errors.brief=''
+  render()
+  try{
+    issues=await api('generate',{topics,muted,force,ai:useAI&&config.aiReady})
+    selected=''
+    if(force)notify(issues[0]?.date===dateKey(Date.now())?'已更新今日简报':'近 48 小时没有匹配内容')
+  }catch(e){errors.brief=e.message}
+  finally{busy.brief=false;render()}
+}
+function article(s,i){
+  const refs=s.references.filter(x=>x.url!==s.url)
+  return '<article>'+bar('<b>'+String(i+1).padStart(2,'0')+'</b>',esc(s.source)+' · '+time(s.date),pill(s.reason))+
+    '<h3>'+headline(s)+'</h3><p>'+(s.abstract?esc(s.abstract):s.reason.endsWith('条评论')&&s.summary?.endsWith('条社区评论')?'':translated(s.summary))+'</p>'+
+    bar(s.abstract?pill('AI 摘要'):'',...refs.slice(0,4).map(x=>link(x.url,x.name)))+'</article>'
+}
+function briefing(){
+  const now=dateKey(Date.now())
+  const issue=issues.find(x=>x.date===(selected||now))
+  const history=issues.filter(x=>x.date!==now)
+  const head='<div class="mast issue">'+row('<div class="dayline">DAYMARK　/　'+esc(selected||now)+'</div>',
+    bar(button('history','历史简报 · '+history.length),selected?button('current','返回今天'):button('regenerate',busy.brief?'正在整理…':'重新生成')))+
+    (issue?row('<strong>'+(issue.done?'已读完本期':'今日简报')+'</strong>',issue.items.length+' 篇 · 约 '+Math.max(1,Math.ceil(issue.items.reduce((n,s)=>n+(s.abstract||s.summary||'').length+s.title.length,0)/400))+' 分钟')+
+    hint((issue.ai?'AI 辅助精选':'本地精选')+' · 生成于 '+time(issue.time)+' · 来源更新于 '+time(issue.sourceTime)):hint(busy.news||busy.brief||!briefReady?'正在整理公开资讯…':'近 48 小时暂无符合订阅条件的内容。可回看往期或调整订阅。'))+'</div>'
+  const latest=unread().slice(0,3)
+  const action=checks.filter(x=>x.diff).length, failures=sum(s=>s.usage.failures)
+  const notice=!selected&&(action||failures)?bar(action?button('filter3',action+' 项技能待更新','active'):'',failures?button('page2',failures+' 次调用失败 · 近 '+days+' 天','active'):''):''
+  const project=recommended()[0]
+  const side=selected?'':'<aside>'+box('收藏动态',latest.map(p=>hint(p.name)+link(p.latest?.url,p.latest?.tag)).join('')+
+    (latest.length?'':hint(stars.account?'暂无未读版本':'连接 GitHub 后跟踪新版本'))+button('inbox','查看全部','text'))+
+    box('今日发现',project?link(project.url,project.name)+hint(project.reason)+'<p>'+translated(project.description)+'</p>'+button('dismissPick','不感兴趣'):
+    hint(errors.picks||errors.hot|| (busy.picks||busy.hot?'正在加载项目…':'选择主题，发现相关项目'))+button('findProjects','选择主题','text'))+
+    box('我的技能',hint(rows.filter(r=>!r.disabled).length+' 项可用 · '+rows.filter(low).length+' 项低频')+button('page0','查看概览','text'))+'</aside>'
+  return head+notice+state('brief')+(selected?'':hint(errors.news|| (digest.errors?.length?'部分资讯源暂不可用，可在资讯页查看详情。':'')))+
+    (issue?.failed?hint('AI 不可用，已保留本地精选。手动重新生成可重试。'):'')+
+    '<div class="'+(selected?'':'columns')+'"><div>'+
+    (issue?'<section><h3>今日头条</h3>'+issue.items.slice(0,3).map(article).join('')+'</section>'+
+      (issue.items.length>3?box('延伸阅读',issue.items.slice(3).map((s,i)=>article(s,i+3)).join('')):'')+
+      bar(button('finish',issue.done?'标为未读':'完成阅读','primary'),button('page4','探索更多资讯')):
+      bar(button('page4','打开资讯'),button('subscriptions','调整订阅')) )+'</div>'+side+'</div>'
+}
+function settings(){
+  return '<div class="grid">'+box('简报与翻译',hint('每日本地首次加载时自动整理，优先显示缓存。手动重新生成会替换本期。')+
+      bar(button('ai',useAI?'AI 摘要 · 开':'AI 摘要 · 关',useAI?'active':''),button('translate',auto?'自动翻译 · 开':'自动翻译 · 关'))+
+      hint(config.aiReady?'已配置 DeepSeek · 请求可能产生费用。':'AI 摘要和技能分类需要在启动 DSH 前设置 DSH_SKILL_DASHBOARD_NEWS_API_KEY。未配置时可使用本地精选和 MyMemory 翻译。'))+
+    box('兴趣与推荐',hint('资讯兴趣 · '+(topics||'未指定'))+hint('GitHub 主题 · '+(config.themes||'默认'))+
+      bar(button('subscriptions','资讯订阅'),button('findProjects','GitHub 主题'),button('resetIgnored','恢复隐藏项目 · '+ignored.length)))+
+    box('本地存储',hint('本机 DSH 保存近 30 天的简报和阅读状态。浏览器单独保存译文和阅读偏好。')+
+      bar(button('clearCache','清理译文'),button('clearHistory','清空简报历史','danger')))+
+    box('关于 Daymark',hint('插件 v'+(config.plugin||'…')+' · 宿主 '+(config.host||'版本未识别'))+hint('兼容范围 '+(config.supported||'读取中'))+
+      link('https://github.com/2602091143/daymark','GitHub 项目'))+'</div>'
+}
+function hideProject(project){
+  if(!project)return
+  ignored=[...new Set([...ignored,project.url])]
+  save('ignored',ignored)
+  render()
+}
+
+function setDialogMessage(msg){modal.querySelector('[role=alert]').textContent=msg}
+const names=['概览','技能','分析','GitHub','资讯','简报','设置']
 function render(){
   const remember=$('#remember')?.checked
   const draft=$('#themes')?.value
   const focus=document.activeElement?.id
   const pos=document.activeElement?.selectionStart
-  $('nav').innerHTML=tabs('page',names,page)
-  view.innerHTML=row('<h2>'+names[page]+'</h2>',page<3?bar(tabs('days',['7 天','30 天'],days===7?0:1),button('reload','刷新')):bar(paused&&auto?button('retry','重试翻译'):'',button('translate',auto?'自动翻译 · 开':'自动翻译 · 关',auto?'active':'')))+
+  $('nav').innerHTML=bar(...[5,0,1,2,3,4,6].map(i=>button('page'+i,names[i],i===page?'active':'flat')))
+  view.innerHTML=(page>=5?'':row('<h2>'+names[page]+'</h2>',page<3?bar(tabs('days',['7 天','30 天'],days===7?0:1),button('reload','刷新')):bar(paused&&auto?button('retry','重试翻译'):'',button('translate',auto?'自动翻译 · 开':'自动翻译 · 关',auto?'active':''))))+
     (page<3?bar(button('scope',cwd?'指定目录':data?.cwd?'最近工作区':'默认范围','text'),esc(data?.cwd)) + state('inventory'):'')+
-    (data||page>=3?[overview,skills,analysis,github,news][page]():'')
+    (data||page>=3?[overview,skills,analysis,github,news,briefing,settings][page]():'')
   observer.disconnect()
   queue.clear()
   if(auto)view.querySelectorAll('.english').forEach(n=>observer.observe(n))
@@ -230,7 +298,11 @@ async function load(k,force=false){
       rows=data.rows
     } else if(k==='news') digest=await api(k,{force})
     else if(k==='stars') stars=await api(k,{force})
-    else if(k==='hot') hot=await api('trending')
+    else if(k==='hot'){
+      const res=await api('hot-feed')
+      hot=res.rows
+      if(res.unavailable)errors.hot=res.time?'热榜刷新失败，缓存于 '+time(res.time):'热榜暂时不可用，请稍后重试'
+    }
     else if(k==='picks'){
       const res=await api('discover',{themes:config.themes})
       config.themes=res.themes
@@ -251,11 +323,54 @@ async function run(a){
   const r=rows.find(x=>x.id===id)
   const name=r?.name
   const value=k=>$('#'+k).value.trim()
-  if(/^page/.test(a)){page=+a.at(-1);window.scrollTo(0,0)}
+  if(a==='regenerate'){
+    if(busy.brief||busy.news||!briefReady)return notify('请等待当前刷新完成')
+    await load('news',true)
+    if(!newsRows().some(s=>Date.now()-Date.parse(s.date)<=172800000))return notify('近 48 小时暂无匹配内容，保留原简报')
+    return generate(true)
+  }
+  if(a==='history')return dialog('历史简报',hint('保留近 30 天已生成的文章和阅读状态。')+issues.map(x=>row(button('issue:'+x.date,x.date,'text'),x.items.length+' 篇 · '+(x.done?'已读':'未读'))).join(''))
+  if(op==='issue'){selected=id===dateKey(Date.now())?'':id;modal.close();window.scrollTo(0,0)}
+  if(a==='current')selected=''
+  if(a==='finish'){
+    issues=await api('mark',{date:selected||dateKey(Date.now())})
+    window.scrollTo(0,0)
+  }
+  if(a==='clearHistory')return dialog('清空全部简报？',hint('将删除本机 DSH 内的简报及阅读状态。收藏和技能不受影响。')+button('clearAll','确认清空','danger'))
+  if(a==='clearAll'){issues=await api('clear-briefs');selected='';modal.close()}
+  if(a==='clearCache'){cache.clear();save('zh',[]);notify('已清理译文缓存')}
+  if(a==='findProjects'){page=3;gh=3;if(!picks)return load('picks')}
+  if(a==='resetIgnored'){ignored=[];save('ignored',[])}
+  if(a==='dismissPick')return hideProject(recommended()[0])
+  if(op==='ignore')return hideProject(shownPicks[+id])
+  if(a==='ai'&&!useAI){
+    if(!config.aiReady)return notify('请先配置 DeepSeek API Key')
+    return dialog('启用 DeepSeek 简报？',hint('每天首次生成时会发送最多 8 篇公开文章的标题与摘录，文章组合可能反映兴趣。不会发送工作目录、技能、对话或 GitHub 收藏。调用可能产生费用。')+button('aiOn','同意并开启','primary'))
+  }
+  if(a==='aiOn'||a==='ai'){
+    useAI=a==='aiOn';save('useAI',useAI);modal.close()
+    notify('下次生成简报时生效')
+  }
+  if(op==='suggest'||op==='acceptSuggest'){
+    if(!config.aiReady)return setDialogMessage('需要先设置 DSH_SKILL_DASHBOARD_NEWS_API_KEY 并重启 DSH')
+    if(op==='suggest'){
+      const target=modal.querySelector('[role=alert]')
+      target.innerHTML=hint('将以下名称和描述发送至 DeepSeek 生成建议，可能产生费用。仅填写空白项，保存后才生效。')+hint(name)+hint(String(r.description||'').slice(0,600))+button('acceptSuggest:'+id,'确认发送','primary')
+      return
+    }
+    const target=$('#role')
+    const result=await api('suggest',{id,cwd:data.cwd,confirm:true})
+    if(!target.isConnected||!modal.open)return
+    for(const k of ['role','when','tags'])if(!$('#'+k).value.trim())$('#'+k).value=result[k]
+    setDialogMessage('已填入空白项，请核对后保存。已有内容不会被覆盖。')
+    return
+  }
+
+  if(/^page/.test(a)){page=+a.at(-1);if(page===5)selected='';window.scrollTo(0,0)}
   if(/^gh/.test(a)){
     gh=+a.at(-1)
-    if(gh===2&&!hot)return load('hot')
-    if(gh===3&&!picks)return load('picks')
+    if(gh===2&&(!hot||errors.hot))return load('hot')
+    if(gh===3&&(!picks||errors.picks))return load('picks')
     if(gh<2)return load('stars')
   }
   if(/^feed/.test(a)){feed=+a.at(-1);limit=12}
@@ -342,7 +457,7 @@ async function run(a){
     modal.close();notify('已保存');return load('inventory')
   }
   if(a==='sync')return load('stars',true)
-  if(a==='logout'){await api('logout');stars={rows:[]};errors.stars='';gh=0}
+  if(a==='logout'){picks=undefined;await api('logout');stars={rows:[]};errors.stars='';gh=0}
   if(op==='read'){await api('read',{id:+id});stars.rows.find(s=>s.id===+id).unread=false}
   if(a==='login'){
     const remember=$('#remember').checked
@@ -359,11 +474,11 @@ async function run(a){
     modal.close();return load('stars')
   }
   if(op==='topic'){$('#themes').value=[value('themes'),id].filter(Boolean).join(', ');return}
-  if(a==='recommend'){config.themes=value('themes');return load('picks')}
+  if(a==='recommend'){if(busy.picks)return;config.themes=value('themes');picks=undefined;return load('picks')}
   if(a==='refresh')return load('news',true)
   if(a==='subscriptions')return dialog('资讯订阅',hint('勾选需要的来源。匹配兴趣关键词的内容会优先展示。')+input('topics','关键词，用逗号分隔',topics)+
     [...new Set([...Object.keys(digest.sources||{}),...(digest.errors||[]).filter(x=>x!=='中文摘要')])].map(t=>'<label><input type="checkbox" value="'+esc(t)+'" '+(!muted.includes(t)?'checked':'')+'>'+esc(t)+'</label>').join('')+button('subscribe','保存'))
-  if(a==='subscribe'){
+  if(a==='subscribe'){notify('已保存，重新生成简报后应用新偏好')
     topics=value('topics');save('topics',topics)
     muted=[...modal.querySelectorAll('input[type=checkbox]:not(:checked)')].map(x=>x.value)
     save('muted',muted);modal.close()
@@ -391,5 +506,30 @@ document.addEventListener('input',e=>{
 })
 load('inventory').then(()=>{if(rows.some(r=>r.upstream&&!r.disabled)) load('check')})
 load('stars')
-api('preferences').then(c=>{config=c;auto=pref('translator','')===c.translator;render()}).catch(e=>notify(e.message))
-api('news',{cache:true}).then(d=>{digest=d}).catch(()=>{}).finally(()=>load('news'))
+
+async function startDay(){
+  lastChecked=dateKey(Date.now())
+  try{
+    const [settings,history]=await Promise.all([api('preferences'),api('briefs')])
+    config=settings
+    issues=history
+    briefReady=true
+    auto=pref('translator','')===config.translator
+    render()
+    if(config.themes)load('picks')
+    else load('hot').then(()=>{
+      if(!picks&&hot?.length&&!config.themes){
+        picks=hot.map(x=>({...x,name:x.title,reason:errors.hot||'GitHub 热门项目'}))
+        render()
+      }
+    })
+    digest=await api('news',{cache:true})
+    render()
+    await load('news')
+    if(!issues.some(x=>x.date===lastChecked))await generate()
+  }catch(e){errors.brief=e.message;render()}
+}
+startDay()
+setInterval(()=>{
+  if(!document.hidden&&lastChecked!==dateKey(Date.now())){selected='';startDay()}
+},30000)

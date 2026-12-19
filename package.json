@@ -1,12 +1,12 @@
 {
   "name": "dsh-skill-dashboard",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Daymark - Skill inventory, usage and discovery for DeepSeek Harness",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=24",
-    "dsh": "0.2.1-rc.3 || 0.2.2-rc.5 || 0.3.0-rc.2"
+    "dsh": "0.2.1-rc.3 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.4"
   },
   "exports": {
     ".": "./src/host.mjs",

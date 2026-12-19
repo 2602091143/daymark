@@ -1,3 +1,5 @@
+import { briefService, suggest } from './brief.mjs'
+import { dirname } from 'node:path'
 import { transfer } from './trash.mjs'
 import { protect } from './vault.mjs'
 import { homedir } from 'node:os'
@@ -48,6 +50,24 @@ export function apply(ctx, config = {}) {
   const home = resolve(config.dshHome || process.env.DSH_HOME || join(homedir(), '.dsh'))
   const managedRoot = join(home, 'skill-dashboard', 'skills')
   const store = new Store(join(home, 'skill-dashboard', 'data.sqlite'))
+  const keyForAI = process.env.DSH_SKILL_DASHBOARD_NEWS_API_KEY
+  const briefs = briefService(store,keyForAI)
+  const versions = (async()=>{
+    const plugin = JSON.parse(await readFile(new URL('../package.json', import.meta.url),'utf8'))
+    const info = {plugin:plugin.version,supported:plugin.engines.dsh}
+    let dir = dirname(process.argv[1] || process.execPath)
+    for(let i=0;i<5;i++){
+      try{
+        const pkg=JSON.parse(await readFile(join(dir,'package.json'),'utf8'))
+        if(['@deepseek-ai/dsh','@deepseek-ai/dsh-desktop-host','@deepseek-ai/dsh-desktop'].includes(pkg.name)){
+          info.host=pkg.version
+          break
+        }
+      }catch{}
+      dir=dirname(dir)
+    }
+    return info
+  })()
   const clientId = config.githubClientId || process.env.DSH_SKILL_DASHBOARD_GITHUB_CLIENT_ID
   const device = new Map()
   const previews = new Map()
@@ -383,12 +403,19 @@ export function apply(ctx, config = {}) {
         }
         return { saved: true }
       }
+      case 'hot-feed':
       case 'trending': {
         const cached = store.get('trending')
-        if (cached && Date.now() - cached.time < hour) return cached.rows
-        const rows = await trending().catch(error => { if (!cached) throw error; return cached.rows })
-        store.set('trending', { time: Date.now(), rows })
-        return rows
+        let result = cached
+        if (!cached || Date.now()-cached.time>=hour) {
+          try {
+            result={time:Date.now(),rows:await trending()}
+            store.set('trending',result)
+          } catch {
+            result={rows:cached?.rows||[],time:cached?.time,unavailable:true}
+          }
+        }
+        return action==='trending'?result.rows:result
       }
       case 'discover': {
         const themes = String(input.themes ?? '').split(/[,，]/).map(x => x.trim()).filter(x => /^[a-z0-9-]{1,35}$/.test(x)).slice(0, 5)
@@ -419,7 +446,16 @@ export function apply(ctx, config = {}) {
         store.set('news', current)
         return current
       }
-      case 'preferences': return { translator: process.env.DSH_SKILL_DASHBOARD_NEWS_API_KEY?'DeepSeek':'MyMemory', themes: store.get('themes', ''), clientIdConfigured: Boolean(clientId) }
+      case 'briefs': return briefs.history()
+      case 'generate': return briefs.generate(input)
+      case 'mark': return briefs.mark(input.date)
+      case 'clear-briefs': return briefs.clear()
+      case 'suggest': {
+        const row = (await inventory(input)).rows.find(s=>s.id===input.id)
+        if(!row || !input.confirm)throw Error('请先确认技能信息')
+        return suggest(row,keyForAI)
+      }
+      case 'preferences': return { ...await versions, aiReady:Boolean(keyForAI), translator: process.env.DSH_SKILL_DASHBOARD_NEWS_API_KEY?'DeepSeek':'MyMemory', themes: store.get('themes', ''), clientIdConfigured: Boolean(clientId) }
       default: throw Error('未知操作')
     }
   }

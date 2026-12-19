@@ -18,16 +18,16 @@ Daymark is a Windows plugin for DeepSeek Harness. Manage Agent skills, track Git
 
 ## 安装 / Installation
 
-面向 Windows 用户。当前版本在 DSH 0.2.1-rc.3 上验证，包清单也声明支持 0.2.2-rc.5。自行构建需要 Node.js 24 或以上。
+面向 Windows 用户。已在 DSH Web 0.2.2-rc.5 和 0.3.0-rc.2 上验证，保留对 0.2.1-rc.3 的兼容声明。自行构建需要 Node.js 24 或以上。
 
-1. 从 [GitHub Releases](https://github.com/2602091143/daymark/releases) 下载 `dsh-skill-dashboard-0.3.1.tgz`，不要解压。保留原包名是为了兼容旧版安装。
-2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.3.1.tgz -Algorithm SHA256` 对照发布页的校验值。
+1. 从 [GitHub Releases](https://github.com/2602091143/daymark/releases) 下载 `dsh-skill-dashboard-0.3.2.tgz`，不要解压。保留原包名是为了兼容旧版安装。
+2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.3.2.tgz -Algorithm SHA256` 对照发布页的校验值。
 3. 根据使用的 DSH 界面选择一组命令。升级时建议先退出 DSH 并备份数据目录。
 
 **桌面版**
 
 ```powershell
-$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.1.tgz').Path
+$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.2.tgz').Path
 dsh plugin --profile desktop add "file:$package"
 ```
 
@@ -36,7 +36,7 @@ dsh plugin --profile desktop add "file:$package"
 **Web 版**
 
 ```powershell
-$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.1.tgz').Path
+$package = (Resolve-Path '.\dsh-skill-dashboard-0.3.2.tgz').Path
 dsh plugin --profile web add "file:$package"
 dsh web
 ```

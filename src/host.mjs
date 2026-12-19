@@ -39,6 +39,12 @@ async function payload(request) {
 }
 
 export function apply(ctx, config = {}) {
+  // DSH 0.3 scopes request authentication to an additional injected service.
+  let admissionContext = ctx
+  ctx.inject(['connection.authentication'], scoped => {
+    admissionContext = scoped
+    scoped.effect(() => () => { if (admissionContext === scoped) admissionContext = ctx })
+  })
   const home = resolve(config.dshHome || process.env.DSH_HOME || join(homedir(), '.dsh'))
   const managedRoot = join(home, 'skill-dashboard', 'skills')
   const store = new Store(join(home, 'skill-dashboard', 'data.sqlite'))
@@ -424,7 +430,7 @@ export function apply(ctx, config = {}) {
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) {
         return send(response, 403, { error: '此面板需要本机 DSH 会话' })
       }
-      const admission = ctx.connection.admit(request)
+      const admission = admissionContext.connection.admit(request)
       if ('rejection' in admission) return send(response, admission.rejection, { error: '请先在 DSH 中登录' })
       const path = new URL(request.url, 'http://localhost').pathname
       const asset = assets[path]

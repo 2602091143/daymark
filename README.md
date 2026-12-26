@@ -4,11 +4,11 @@
 
 Daymark is a Windows plugin for DeepSeek Harness. Manage Agent skills, track GitHub releases, and browse a daily digest in one local dashboard. The interface is in Simplified Chinese.
 
-[安装](#安装--installation) · [功能与配置](#功能与配置) · [English quick start](#english-quick-start) · [版本说明](RELEASE-NOTES.md) · [MIT](LICENSE)
+[下载 v0.6.0](https://github.com/2602091143/daymark/releases/tag/v0.6.0) · [安装](#安装--installation) · [功能与配置](#功能与配置) · [English quick start](#english-quick-start) · [版本说明](RELEASE-NOTES.md) · [MIT](LICENSE)
 
 ![Daymark 简报首页](docs/brief.png)
 
-[技能](docs/skills.png) · [分析](docs/analysis.png) · [概览](docs/overview.png) · [资讯](docs/daily.png) · [设置](docs/settings.png)
+[GitHub 收藏动态（演示数据）](docs/github.png) · [项目发现](docs/trending.png) · [技能](docs/skills.png) · [分析](docs/analysis.png) · [概览](docs/overview.png) · [资讯](docs/daily.png) · [设置](docs/settings.png)
 
 | 页面 | 可以做什么 |
 | --- | --- |
@@ -24,8 +24,8 @@ Daymark is a Windows plugin for DeepSeek Harness. Manage Agent skills, track Git
 
 面向 Windows 用户。已在 DSH Web 0.2.2-rc.5、0.3.0-rc.2 和 0.3.0-rc.4 上验证，保留对 0.2.1-rc.3 的兼容声明。自行构建需要 Node.js 24 或以上。
 
-1. 取得试用包，或在版本上线后从 [GitHub Releases](https://github.com/2602091143/daymark/releases) 下载 `dsh-skill-dashboard-0.6.0.tgz`，不要解压。保留原包名是为了兼容旧版安装。
-2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.6.0.tgz -Algorithm SHA256` 对照随包提供的 SHA256SUMS.txt。
+1. 下载 [dsh-skill-dashboard-0.6.0.tgz](https://github.com/2602091143/daymark/releases/download/v0.6.0/dsh-skill-dashboard-0.6.0.tgz)，不要解压。保留原包名是为了兼容旧版安装。
+2. 在下载目录打开 PowerShell。可先用 `Get-FileHash .\dsh-skill-dashboard-0.6.0.tgz -Algorithm SHA256` 对照 [SHA256SUMS.txt](https://github.com/2602091143/daymark/releases/download/v0.6.0/SHA256SUMS.txt)。
 3. 根据使用的 DSH 界面选择一组命令。升级时建议先退出 DSH 并备份数据目录。
 
 **桌面版**

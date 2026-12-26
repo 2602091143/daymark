@@ -60,7 +60,7 @@ test('a Skill update ignores unrelated files in the GitHub tree', async () => {
 
 test('first Release is a baseline, then a new ID becomes unread', async () => {
   let id = 1
-  const api = async () => ({ id, tag_name: String(id), published_at: '2026-12-12', html_url: 'https://github.com' })
+  const api = async () => [{ id, tag_name: String(id), published_at: '2026-12-'+(11+id), html_url: 'https://github.com' }]
   const first = await releases(api, { name: 'demo/skill' })
   assert.equal(first.unread, false)
   id = 2

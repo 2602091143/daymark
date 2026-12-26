@@ -1,4 +1,5 @@
-import { briefService, suggest } from './brief.mjs'
+import { newsService } from './news.mjs'
+import { additions, briefService, localDate, suggest } from './brief.mjs'
 import { dirname } from 'node:path'
 import { transfer } from './trash.mjs'
 import { protect } from './vault.mjs'
@@ -7,7 +8,9 @@ import { join, resolve } from 'node:path'
 import { readFile, rename, lstat } from 'node:fs/promises'
 import { Store, skillId } from './store.mjs'
 import { bundleName, changes, installBundle, localFolder, manifest, readBundle, scan, remoteBundle, within } from './bundles.mjs'
-import { apiFor, devicePoll, deviceStart, discover, news, releases, stars, translate, trending } from './feeds.mjs'
+import { withGithubNetwork } from './network.mjs'
+import { reconcile, editRepo, historyOf } from './projects.mjs'
+import { apiFor, request, devicePoll, deviceStart, discover, releases, stars, translate, trending } from './feeds.mjs'
 
 export const name = 'dsh-skill-dashboard'
 export const inject = ['webServer', 'connection', 'skills', 'tools', 'workingDirectory']
@@ -15,6 +18,8 @@ const base = '/skill-dashboard'
 const hour = 3600000
 const assets = {
   [base]: ['index.html', 'text/html; charset=utf-8'],
+  [base + '/projects.mjs']: ['projects.mjs', 'text/javascript; charset=utf-8'],
+  [base + '/context.mjs']: ['context.mjs', 'text/javascript; charset=utf-8'],
   [base + '/app.js']: ['app.js', 'text/javascript; charset=utf-8'],
   [base + '/app.css']: ['app.css', 'text/css; charset=utf-8'],
 }
@@ -51,6 +56,7 @@ export function apply(ctx, config = {}) {
   const managedRoot = join(home, 'skill-dashboard', 'skills')
   const store = new Store(join(home, 'skill-dashboard', 'data.sqlite'))
   const keyForAI = process.env.DSH_SKILL_DASHBOARD_NEWS_API_KEY
+  const getNews = newsService(store)
   const briefs = briefService(store,keyForAI)
   const versions = (async()=>{
     const plugin = JSON.parse(await readFile(new URL('../package.json', import.meta.url),'utf8'))
@@ -110,18 +116,57 @@ export function apply(ctx, config = {}) {
   let recent
   let account
   let token
-  let restore
-  const encrypted = store.get('login')
-  if (encrypted && clientId) {
-    restore = protect(encrypted, true).then(value => {
-      const session = JSON.parse(value)
-      if (session.clientId === clientId) {
-        account = session.account
-        token = session.token
-      }
-    }).catch(() => {})
-  }
   let refresh
+  let loginNotice = ''
+  const canRemember = process.platform === 'win32'
+  let savedLogin = store.get('login')
+  const restore = restoreLogin()
+
+  async function restoreLogin() {
+    if (!savedLogin) return
+    if (!clientId) {
+      loginNotice = '未配置 GitHub Client ID，已保留原登录记录。'
+      return
+    }
+    try {
+      const session = JSON.parse(await protect(savedLogin, true))
+      if (session.clientId !== clientId) {
+        loginNotice = 'GitHub 应用配置已更改，无法使用原登录记录。'
+        return
+      }
+      if (!session.account?.id || !session.account.login || !session.token) throw Error()
+      account = session.account
+      token = session.token
+    } catch {
+      loginNotice = '无法读取已保存的登录。请检查 Windows 账户并重启 DSH，或重新授权。'
+    }
+  }
+
+  function clearLogin(notice = '') {
+    // A different DSH process may have saved a newer account in this directory.
+    if (savedLogin && savedLogin === store.get('login')) store.set('login', null)
+    savedLogin = null
+    account = undefined
+    token = undefined
+    refresh = undefined
+    loginNotice = notice
+    device.clear()
+  }
+
+  // Local-only. Return cached repositories exclusively for the restored account.
+  function githubSession() {
+    const state = account ? store.get('stars:' + account.id, { rows: [] }) : { rows: [] }
+    const fresh = Boolean(state.time && Date.now() - state.time < hour)
+    const safeRows = state.rows.every(row => typeof row.private === 'boolean')
+    return {
+      ...(safeRows ? state : { rows: [] }), account: account ?? null,
+      needsSync: Boolean(account && (!fresh || !safeRows || !state.catalogVersion)),
+      remembered: Boolean(account && savedLogin), canRemember,
+      rememberDefault: canRemember && store.get('rememberGitHub', true),
+      notice: loginNotice, clientIdConfigured: Boolean(clientId),
+    }
+  }
+
   let writeQueue = Promise.resolve()
 
   function serialize(run) {
@@ -244,38 +289,62 @@ export function apply(ctx, config = {}) {
   }
 
   async function synchronize(force) {
-    if (!account) return { rows: [], account: null }
+    const old = githubSession()
+    if (!account || (!force && !old.needsSync)) return old
     const auth = account
-    const api = apiFor(token)
+    const currentToken=token
     const key = 'stars:' + auth.id
-    const old = store.get(key, { rows: [] })
-    if (!force && old.rows.every(r=>typeof r.private==='boolean') && old.time && Date.now() - old.time < hour) return { ...old, account: auth }
+    try {
+      if(old.retryAt>Date.now())return {...old,syncError:'GitHub 限流，请等待至 '+new Date(old.retryAt).toLocaleString('zh-CN')}
+      return await withGithubNetwork(fetcher=>fetchStars(auth,apiFor(currentToken,fetcher),key,old))
+    } catch (error) {
+      if (account !== auth) return githubSession()
+      if (error.status === 401) {
+        clearLogin('GitHub 授权已失效，请重新登录。')
+        return githubSession()
+      }
+      if(error.retryAt)store.set(key,{...store.get(key,{rows:[]}),retryAt:error.retryAt})
+      const syncError = [403, 429].includes(error.status)
+        ? 'GitHub 暂时限制了访问，请稍后重试。'
+        : '收藏同步失败，请检查网络或稍后重试。'
+      return { ...githubSession(), syncError }
+    }
+  }
+
+  async function fetchStars(auth, api, key, old) {
     const previous = new Map(old.rows.map(repo => [repo.id, repo]))
-    const repositories = await stars(api)
+    const repositories = await stars(path => {
+      if (account !== auth) throw Error('登录状态已变化')
+      return api(path)
+    })
     const rows = []
-    let errors = 0
+    let errors = 0, retryAt=null
     for (let offset = 0; offset < repositories.length; offset += 6) {
+      if (account !== auth) return githubSession()
       const block = repositories.slice(offset, offset + 6)
       rows.push(...await Promise.all(block.map(async repo => {
         const prior = previous.get(repo.id)
-        try { return { ...repo, ...await releases(api, repo, prior) } }
-        catch { errors++; return { ...repo, latest: prior?.latest ?? null, unread: prior?.unread ?? false, unavailable: true } }
+        try {
+          if(retryAt)throw Error('GitHub 限流')
+          return { ...repo, ...await releases(api, repo, prior) }
+        }
+        catch (error) {
+          if (error.status === 401) throw error
+          if(error.retryAt)retryAt=Math.max(retryAt||0,error.retryAt)
+          errors++
+          return { ...repo, history:historyOf(prior), unavailable:true }
+        }
       })))
     }
-    if (account !== auth) return { rows: [], account: null }
-    const latest = store.get(key, { rows: [] })
-    for (const row of rows) {
-      const read = latest.rows.find(candidate => candidate.id === row.id)?.read
-      if (read === row.latest?.id) row.unread = false
-      row.read = read ?? null
-    }
-    const state = { rows, time: Date.now(), errors }
-    store.set(key, state)
-    return { ...state, account: auth }
+    if (account !== auth) return githubSession()
+    const current=new Map(store.get(key,{rows:[]}).rows.map(r=>[r.id,r]))
+    const state={rows:rows.map(row=>reconcile(row,current.get(row.id))),time:Date.now(),errors,retryAt,catalogVersion:1}
+    store.set(key,state)
+    return githubSession()
   }
 
   async function dispatch(action, input) {
-    if (restore && action !== 'inventory') await restore
+    if (action !== 'inventory') await restore
     switch (action) {
       case 'scan': return scan(apiFor(token), input)
       case 'inventory': return inventory(input)
@@ -356,20 +425,29 @@ export function apply(ctx, config = {}) {
           pending.next = Date.now() + pending.wait
           return { delay: pending.wait }
         }
-        device.delete(input.code)
-        if (!result.access_token) throw Error('GitHub 授权未完成')
+        if (device.get(input.code) !== pending) throw Error('授权已取消')
+        if (!result.access_token) {
+          device.delete(input.code)
+          throw Error('GitHub 授权未完成')
+        }
         const user = await apiFor(result.access_token)('/user')
+        if (device.get(input.code) !== pending) throw Error('授权已取消')
+        device.clear()
+        loginNotice = ''
         account = { id: user.id, login: user.login }
         token = result.access_token
         refresh = undefined
         store.set('login', null)
+        savedLogin = null
         let remembered = false
-        if (input.remember) {
+        if (canRemember) store.set('rememberGitHub', input.remember === true)
+        if (canRemember && input.remember === true) {
           try {
             const current = account
             const blob = await protect(JSON.stringify({ clientId, account, token }))
             if (current === account) {
               store.set('login', blob)
+              savedLogin = blob
               remembered = true
             }
           } catch {}
@@ -377,12 +455,9 @@ export function apply(ctx, config = {}) {
         return { account, remembered }
       }
       case 'logout':
-        store.set('login', null)
-        account = undefined
-        token = undefined
-        refresh = undefined
-        device.clear()
+        clearLogin()
         return { saved: true }
+      case 'github-session': return githubSession()
       case 'stars': {
         if (!refresh) {
           const request = synchronize(input.force)
@@ -391,46 +466,49 @@ export function apply(ctx, config = {}) {
         }
         return refresh
       }
-      case 'read': {
-        if (!account) throw Error('请先登录 GitHub')
-        const key = 'stars:' + account.id
-        const state = store.get(key, { rows: [] })
-        const row = state.rows.find(repo => repo.id === input.id)
-        if (row?.latest) {
-          row.unread = false
-          row.read = row.latest.id
-          store.set(key, state)
-        }
-        return { saved: true }
+      case 'read':
+      case 'repo-state': {
+        if(!account || (action==='repo-state' && input.account!==account.id))throw Error('登录状态已变化，请重新打开收藏')
+        const key='stars:'+account.id
+        const state=store.get(key,{rows:[]})
+        const row=state.rows.find(r=>r.id===input.id)
+        if(!row)throw Error('收藏已变化，请同步后重试')
+        if(action==='read'&&!row.latest)return {saved:false}
+        editRepo(row,action==='read'?{op:'read',release:row.latest.id,value:true}:input)
+        store.set(key,state)
+        return action==='read'?{saved:true}:row
       }
       case 'hot-feed':
-      case 'trending': {
-        const cached = store.get('trending')
-        let result = cached
-        if (!cached || Date.now()-cached.time>=hour) {
-          try {
-            result={time:Date.now(),rows:await trending()}
-            store.set('trending',result)
-          } catch {
-            result={rows:cached?.rows||[],time:cached?.time,unavailable:true}
-          }
-        }
-        return action==='trending'?result.rows:result
-      }
+      case 'trending':
       case 'discover': {
-        const themes = String(input.themes ?? '').split(/[,，]/).map(x => x.trim()).filter(x => /^[a-z0-9-]{1,35}$/.test(x)).slice(0, 5)
-        store.set('themes', themes.join(', '))
-        const key = 'recommendations:'+themes.join(',')
-        const cached = store.get(key)
-        if (cached && Date.now()-cached.time<hour) return cached
+        const search=action==='discover'
+        const themes=[...new Set(String(input.themes??'').toLowerCase().split(/[,，]/).map(t=>t.trim()).filter(Boolean))]
+        if(themes.length>5||themes.some(t=>!/^[-a-z0-9]{1,35}$/.test(t)))throw Error('请使用最多 5 个英文主题，可包含数字和短横线')
+        if(search && input.save===true)store.set('themes',themes.join(', '))
+        const period=input.period==='week'?'week':'day'
+        const key=search?'discovery:'+themes.join(','):'trending:'+period
+        const cached=store.get(key)
+        const format=result=>action==='trending'?result.rows:result
+        if(cached && Date.now()-cached.time<(input.force?30000:hour))return format(cached)
+        const resetKey='searchReset:'+(account?.id||'public')
+        const limited=search?store.get(resetKey,0):0
         try {
-          const value={themes:themes.join(', '),time:Date.now(),rows:await discover(apiFor(token),themes)}
-          store.set(key,value)
-          return value
-        } catch (error) {
-          if(cached)return {...cached,stale:true}
-          if(error.status===403)throw Error('GitHub 拒绝了搜索请求，请稍后重试或登录 GitHub')
-          throw error
+          if(limited>Date.now())throw Object.assign(Error('GitHub 搜索限流'),{retryAt:limited})
+          const authToken=token
+          const result=await withGithubNetwork(async(fetcher,network)=>{
+            const rows=search?await discover(apiFor(authToken,fetcher),themes):
+              await trending(url=>request(url,{'headers':{'User-Agent':'Daymark-dsh'}},fetcher),period)
+            return {time:Date.now(),rows,network,themes:themes.join(', ')}
+          })
+          store.set(key,result)
+          return format(result)
+        }catch(error){
+          if(search&&error.retryAt)store.set(resetKey,error.retryAt)
+          const fallback=cached||(!search&&period==='day'?store.get('trending'):null)
+          const notice=error.retryAt?'GitHub 搜索限流，请在 '+new Date(error.retryAt).toLocaleString('zh-CN')+' 后重试。':
+            error.status===403?'GitHub 拒绝搜索请求，请稍后重试或登录 GitHub。':
+            search?'GitHub 搜索暂不可用。':'GitHub 热榜暂不可用。'
+          return format({rows:[],...fallback,stale:Boolean(fallback),unavailable:true,retryAt:error.retryAt,notice})
         }
       }
       case 'translate': {
@@ -439,12 +517,9 @@ export function apply(ctx, config = {}) {
         return translate(texts,process.env.DSH_SKILL_DASHBOARD_NEWS_API_KEY)
       }
       case 'news': {
-        const cached = store.get('news')
-        if (input.cache) return cached ?? { stories: [] }
-        if (!input.force && cached?.edition===3 && cached.time && Date.now() - cached.time < 2 * hour) return cached
-        const current = await news(cached ?? undefined)
-        store.set('news', current)
-        return current
+        const digest=await getNews(input)
+        const today=briefs.history().find(b=>b.date===localDate())
+        return {...digest,additions:additions(digest.stories,today,input)}
       }
       case 'briefs': return briefs.history()
       case 'generate': return briefs.generate(input)

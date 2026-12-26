@@ -1,11 +1,27 @@
-# Daymark v0.4.0 · 开工前的私人简报
+# Daymark v0.6.0 · GitHub 收藏动态
 
-- 每日首次打开时自动生成简报，最多三条头条和五条延伸阅读。支持完成阅读、手动重新生成和近 30 天历史。
-- 在同一页面查看 GitHub 收藏动态、项目发现及技能提醒。过滤已同步收藏，隐藏不感兴趣的项目。
-- 可选 DeepSeek 摘要和重要性评分，技能分类建议由用户逐次确认。默认关闭，使用独立 API Key，调用可能产生费用。普通简报无需密钥。
-- 新增设置、版本展示、品牌图标和热榜不可用时的缓存提示。
-- Windows Web 宿主已验证 0.2.2-rc.5、0.3.0-rc.2 和 0.3.0-rc.4。保留旧版 0.2.1-rc.3 声明，其他预发布版本暂未验证。
+- 新增按时间排列的版本动态，保留同一仓库的多条更新。可展开原文节选、对照版本差异、稍后阅读、切换已读或按项目启用预发布。
+- 收藏可搜索、筛选、排序，支持本地分组、重点关注和静默。关联同一仓库的已启用技能可直接查看。
+- 发现项目新增日榜、周榜和潜力新星。今日推荐在本机参考兴趣、公开收藏和技能标签，列出推荐理由。
+- 收藏、热榜和搜索支持已启用的 Windows 本机手动代理。限流和临时故障时继续显示缓存。
+- 更新后保留旧账号、最近版本和已读记录。首次检查会补充历史版本与仓库元数据。默认关闭预发布提醒。版本翻译需用户确认，仅提交公开摘录。
 
-安装 `dsh-skill-dashboard-0.4.0.tgz` 后重启 DSH。沿用原数据目录，升级前建议备份。详见 [安装与隐私说明](https://github.com/2602091143/daymark#安装--installation)。
+安装 `dsh-skill-dashboard-0.6.0.tgz` 后完全退出并重新打开 DSH。选择「GitHub → 收藏动态」开始阅读。无需重新申请 OAuth 应用。
 
-**English** · Daily briefings with 30-day history, optional DeepSeek summaries and skill labels, project discovery, a new settings page and compatibility updates. The basic briefing works without an API key.
+## v0.5.1 · 资讯连接修复
+
+- 读取公开资讯时，可在 Windows 上沿用已启用的本机手动代理。保持 DSH 全局网络、GitHub 登录与翻译配置不变。
+- 连接超时后有限重试，减少并发。GitHub 备用接口达到调用上限时保留主入口，并在服务端要求的等待期内暂停访问该接口。
+- 「来源状态」显示连接数、网络和限流恢复时间，可只重试失败来源。已连接但近期没有新稿的来源会单独说明。
+- 升级安装 `dsh-skill-dashboard-0.5.1.tgz` 后完全退出并重启 DSH。首次打开自动检查订阅，保留既有简报和阅读进度。外部原文仍由浏览器打开。
+
+## v0.5.0 · AI 开发者晨报
+
+- 资讯新增官方发布、行业人物、开源前沿、社区热议、深度阅读和中文精选。综合资讯保留科技、商业、安全和科学类报道。支持在栏目内再按主题筛选。
+- 37 个公开入口，部分 X 作者、技术播客及团队博客线索来自 [Follow Builders](https://github.com/zarazhangrui/follow-builders)。可在订阅设置中分别停用。无需 X 密钥。
+- 首页最多 3 条头条、5 条延伸。相同链接、相同长标题、部分可以明确识别的项目版本会合并。热门讨论提供原帖和可用的评论摘录，附作者及出处。
+- 打开已生成的晨报时，后续发现的重要内容进入「今日增补」。原期次和已读状态保留，主动重新生成才会替换。
+- 浏览器按仓库、技能名或标签显示「与我有关」。关联只提示可能有关，不代表项目支持、依赖或兼容性。
+- 来源状态显示每次检查的结果、更新日期和缓存情况。缺少网络时可读七天内已缓存内容。默认不启用 AI 或自动翻译。
+
+**English** · A developer morning briefing with curated sources, linked discussions, source diagnostics and local matches for starred repositories and skills. New arrivals supplement the existing issue without resetting reading progress.

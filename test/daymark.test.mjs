@@ -11,7 +11,7 @@ test('a single failed source does not hide stories, and categories survive aggre
   const result=await news()
   assert.equal(result.stories.length,2)
   assert.deepEqual(new Set(result.stories.map(s=>s.type)),new Set(['开发与开源','社区讨论']))
-  assert.equal(result.errors.length,25)
+  assert.equal(result.errors.length,result.status.length-2)
 })
 test('private repository flag preserved',async()=>{
   const rows=await stars(async()=>[{private:true,full_name:'example/private'}])

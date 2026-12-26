@@ -1,3 +1,4 @@
+import { filteredStories, subject } from './news.mjs'
 const DAY = 86400000
 export function localDate(at = Date.now()) {
   const d = new Date(at)
@@ -18,7 +19,7 @@ export function selectStories(stories, {topics='',muted=[]}={}, now=Date.now()) 
     const terms = tokens(item.title)
     const match = groups.find(g=>{
       if (g.url===item.url) return true
-      if (terms.size<6 || g.terms.size<6) return false
+      if (item.kind==='x' || g.kind==='x' || terms.size<6 || g.terms.size<6) return false
       let overlap=0
       for (const term of terms) if(g.terms.has(term))overlap++
       return overlap/(terms.size+g.terms.size-overlap)>=0.84
@@ -27,30 +28,56 @@ export function selectStories(stories, {topics='',muted=[]}={}, now=Date.now()) 
       match.references.push(...item.references)
       continue
     }
-    const content = [item.title,item.summary,item.type].join(' ').toLowerCase()
+    const content = [item.title,item.summary,item.type,item.section,item.author,item.source].join(' ').toLowerCase()
     groups.push({...item,title:item.title.slice(0,320),summary:(item.summary||'').slice(0,300),terms,age,keyword:keywords.find(x=>content.includes(x)),
       references:item.references.filter(ref=>!muted.includes(ref.name))})
   }
   for (const g of groups) {
     delete g.terms
-    g.references=[...new Map(g.references.filter(r=>!muted.includes(r.name)).map(r=>[r.url,r])).values()]
-    const count=new Set(g.references.map(r=>r.name)).size
+    g.references=[...new Map(g.references.filter(r=>!muted.includes(r.source||r.name)).map(r=>[r.url,r])).values()]
+    const count=new Set(g.references.map(r=>r.source||r.name)).size
     const comments=Number(g.comments)||0
-    const popularity=Math.min(1,(count-1)*0.4+Math.log10(1+comments)/3)
-    const practical=/release|update|tutorial|guide|发布|教程|更新|实践/i.test(g.title)
-    g.score=Math.round(30*Math.max(0,popularity)+25*Number(!!g.keyword)+20*Number(practical)+
-      15*Number(count>1)+10*(1-g.age/2))
-    g.reason=g.keyword?'匹配 '+g.keyword:count>1?count+' 个来源':comments?comments+' 条评论':practical?'工具与实践':'近期动态'
+    const ai=subject.test(g.title) || /(?:大模型|算力|AI编程|AI助手|智能体|多模态|推理框架|大语言模型|混元|通义|人工智能|vLLM|DeepSeek|机器学习|Datasette)/i.test(g.title)
+    const coding=/\b(?:bash|github|coding|agents?|claude code|codex|mcp|plugins?|skills?)\b|编程|智能体|工作流|插件/i.test(g.title)
+    const release=['release','dsh'].includes(g.kind)
+    const team=g.section==='官方发布'
+    const direct=release?28:team?19:g.kind==='author'?14:g.kind==='x'?12:['podcast','show'].includes(g.kind)?22:0
+    const penalty=(/早报[｜|：]|日报[｜|：]|一周汇总|速览[｜|：]/.test(g.title)?24:0)+
+      (/震惊|惊呆|沮丧|太疯狂|炸裂|重磅[！!]/.test(g.title)?12:0)
+    const applied=/release|update|tutorial|guide|发布|教程|更新|实践|如何|how i |building /i.test(g.title)
+    const discussion=Math.min(21,Math.log10(1+comments)*9)
+    const interest=g.keyword?36:0
+    const voice=g.reactions?Math.min(7,Math.log10(g.reactions+1)*2):0
+    g.score=Math.round(direct-penalty+interest+discussion+voice+Math.min(20,Math.max(0,count-1)*13)+
+      18*Number(ai)+11*Number(coding)+7*Number(applied)+12*(1-g.age/2))
+    g.reason=g.keyword?'匹配 '+g.keyword:count>1?count+' 个来源':comments?comments+' 条评论':
+      release?g.kind==='dsh'?'宿主更新':'正式版本':team?'官方原文':g.kind==='x'?'作者观点':coding?'开发工具':ai?'AI 动态':applied?'工具与实践':'近期动态'
   }
-  const sorted=groups.sort((a,b)=>b.score-a.score||a.age-b.age)
+  return diversify(groups)
+}
+
+// Preserve diversity after optional model re-ranking as well as during local selection.
+export function diversify(groups) {
+  const sorted=[...groups].sort((a,b)=>b.score-a.score||a.age-b.age)
   const selected=[]
-  for(const cap of [1,2,8]){
+  for(const pass of ['section','source','fill']){
     for(const g of sorted){
-      if(selected.length>=8)break
-      if(!selected.includes(g)&&selected.filter(s=>s.source===g.source).length<cap)selected.push(g)
+      if(selected.length===(pass==='section'?3:8))break
+      if(selected.includes(g) || selected.filter(s=>s.source===g.source).length>=(pass==='fill'?2:1))continue
+      if(g.author && selected.some(s=>s.author===g.author))continue
+      if(pass==='section' && ((g.section && selected.some(s=>s.section===g.section))||g.score<sorted[0].score-25))continue
+      selected.push(g)
     }
   }
   return selected
+}
+
+export function additions(stories,issue,options={},now=Date.now()){
+  if(!issue)return []
+  const seen=new Set(issue.items.flatMap(s=>[s.url,...s.references.map(r=>r.url)]))
+  const fresh=stories.filter(s=>s.firstSeen>issue.time && !seen.has(s.url) &&
+    !s.references.some(r=>seen.has(r.url)))
+  return selectStories(fresh,options,now).filter(s=>s.score>=25).slice(0,3)
 }
 
 export async function ask(key, task, input) {
@@ -94,7 +121,7 @@ export function briefService(store,key,clock=Date.now) {
     const current=previous.find(b=>b.date===date)
     if(current&&!input.force)return previous
     const news=store.get('news',{})
-    const items=selectStories(news.stories||[],input,now)
+    const items=selectStories(filteredStories(news,input.muted,now),input,now)
     if(!items.length)return previous
     const issue={date,time:now,sourceTime:news.time,items,done:false,ai:false}
     if(input.ai&&key){
@@ -107,13 +134,14 @@ export function briefService(store,key,clock=Date.now) {
           else missing.push(s)
         }
         if(missing.length){
-          const data=await ask(key,'对每条新闻按顺序给出不超过80字的中文摘要 abstract 和 0 至 100 的重要性评分 impact，依据可验证的实际影响。返回 { "items": [{"abstract":"...", "impact":50}] }。',
+          const data=await ask(key,'对每条新闻按顺序给出不超过80字的中文摘要 abstract 和 0 至 100 的重要性评分 impact，依据可验证的实际影响。对个人说法保留归属，避免将猜测写成正式发布。返回 { "items": [{"abstract":"...", "impact":50}] }。',
             missing.map(s=>({title:s.title.slice(0,250),summary:s.summary?.slice(0,250)})))
           if(!Array.isArray(data.items)||data.items.length!==missing.length||data.items.some(s=>
             typeof s?.abstract!=='string'||!s.abstract.trim()||!Number.isFinite(s.impact)||s.impact<0||s.impact>100)) throw Error()
           missing.forEach((s,i)=>Object.assign(s,{abstract:data.items[i].abstract.slice(0,160),impact:data.items[i].impact}))
         }
-        items.sort((a,b)=>(b.score-a.score)*0.7+(b.impact-a.impact)*0.3)
+        for(const s of items)s.score=s.score*0.7+s.impact*0.3
+        issue.items=diversify(items)
         issue.ai=true
       }catch{issue.failed=true}
     }
